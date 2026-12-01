@@ -202,7 +202,7 @@ footer{margin-top:auto;padding-top:14px;text-align:center;font-size:12px;color:#
   <div class="hint" id="cutLine" style="display:none"><button class="linkbtn" id="cutOpen">已斩 <span id="cutNum">0</span> 词 · 点开可恢复</button></div>
 
   <div class="hint" id="pendLine" style="display:none"><button class="linkbtn" id="pendBtn"></button></div>
-  <div style="text-align:center;margin-top:10px"><button id="verBtn" class="ver" type="button">v3.7</button></div>
+  <div style="text-align:center;margin-top:10px"><button id="verBtn" class="ver" type="button">v3.8</button></div>
 
   <div class="addbox" id="cutBox" style="display:none">
     <div class="addttl">这些词已经不练了，点「恢复」放回复习队列</div>
@@ -270,6 +270,7 @@ footer{margin-top:auto;padding-top:14px;text-align:center;font-size:12px;color:#
     </div>
     <div class="wrongbox" id="wrongbox"></div>
   </div>
+    <button class="btn btn-line" id="reviewLastBtn">回看最后一题</button>
   <button class="btn btn-primary" id="againBtn">再刷一轮</button>
   <button class="btn btn-ghost" id="homeBtn">回到首页</button>
   <button class="btn btn-primary" id="dayBtn">📋 复制今日战绩（发我写回飞书）</button>
@@ -2251,6 +2252,11 @@ function daysLeft(word){
 let queue = [];
 let idx = 0;
 let backStack = [];
+let peekBack = null;      // 'quiz'=练习中回看, 'result'=结算页回看
+let peekSaveIdx = 0;      // 回看前的进度
+let peekSaveQueue = null;
+let peekPos = 0;          // 回看到了第几个
+let lastAnsweredWord = null;
 let replayWord = null;
 let rightCount = 0;
 let badCount = 0;
@@ -2402,6 +2408,7 @@ function buildQueue(forceAll){
 
 /* ============ 渲染 ============ */
 function updateHeader(){
+  if(peekBack === 'quiz') return;
   const total = queue.length;
   const done = Math.min(idx, total);
   $('counts').textContent = total ? (done + ' / ' + total) : '';
@@ -2560,9 +2567,37 @@ function renderQuestion(){
   });
 }
 
+function revealAnswer(item){
+  answered = true;
+  const nodes = Array.from(document.querySelectorAll('.opt'));
+  const ci = nodes.findIndex(n => n.dataset.ok === '1');
+  nodes.forEach((n, i) => {
+    n.classList.add('muted');
+    if(i === ci){ n.classList.remove('muted'); n.classList.add('ok'); }
+  });
+  $('fbTag').className = 'fb-tag good';
+  $('fbTag').textContent = '回看 · 标准答案';
+  $('fbAnswer').textContent = qmode === 'e2c' ? item.m : item.w + '  ' + item.ipa;
+  $('fbEx').textContent = exOf(item);
+  $('fbMemo').textContent = item.memo;
+  const near = (typeof pickC2E === 'function') ? pickC2E(item)[0] : null;
+  const nearItem = near ? WORDS.find(x => x.w === near.t) : null;
+  if(nearItem && nearItem.w !== item.w){
+    $('fbMix').innerHTML = '再确认一遍：<b>' + item.w + '</b> 是「' + item.m.split('；')[0] +
+      '」，别和 <b>' + nearItem.w + '</b>（' + nearItem.m.split('；')[0] + '）混。';
+    $('fbMix').style.display = 'block';
+  } else {
+    $('fbMix').style.display = 'none';
+  }
+  $('feedback').style.display = 'block';
+  $('nextBtn').textContent = peekBack === 'result' ? '返回结算' : (peekBack === 'quiz' ? '返回刚才那题' : '下一词');
+  $('nextBtn').style.display = '';
+}
+
 function choose(btn, opt, item){
   if(answered) return;
   answered = true;
+  lastAnsweredWord = item.w;
 
   const r = rec(item.w);
   const nodes = Array.from(document.querySelectorAll('.opt'));
@@ -2945,7 +2980,23 @@ accentBtn.addEventListener('click', e => {
   if(item) speakWord(item.w, accent);
 });
 paintAccent();
-$('nextBtn').addEventListener('click', () => nextQuestion());
+$('nextBtn').addEventListener('click', () => {
+  if(peekBack){
+    const from = peekBack;
+    peekBack = null; peekPos = 0;
+    if(from === 'quiz'){
+      idx = peekSaveIdx;
+      renderQuestion();
+      updateHeader();
+    } else {
+      queue = peekSaveQueue; idx = peekSaveIdx;
+      quizEl.style.display = 'none';
+      resultEl.style.display = 'flex';
+    }
+    return;
+  }
+  nextQuestion();
+});
 $('againBtn').addEventListener('click', () => startQuiz(mode === 'free'));
 $('homeBtn').addEventListener('click', () => showHome());
 /* 今日战绩：只导今天动过的词，给我回写飞书用
@@ -3036,16 +3087,34 @@ $('batchSel').addEventListener('change', () => {
   }
 });
 
+$('reviewLastBtn').addEventListener('click', () => {
+  const w = lastAnsweredWord;
+  if(!w) return;
+  peekBack = 'result'; peekSaveQueue = queue; peekSaveIdx = idx; peekPos = 0;
+  queue = [w]; idx = 0;
+  resultEl.style.display = 'none';
+  quizEl.style.display = 'flex';
+  renderQuestion();
+  const it = WORDS.find(x => x.w === w);
+  if(it) revealAnswer(it);
+});
+
 $('pendBtn').addEventListener('click', () => startQuiz(false));
 
 $('prevBtn').addEventListener('click', () => {
+  if(peekBack === 'result') return;
   if(!backStack.length) return;
-  const w = backStack.pop();
+  const pos = backStack.length - 1 - peekPos;
+  if(pos < 0) return;
+  const w = backStack[pos];
   const i2 = queue.indexOf(w);
   if(i2 < 0) return;
-  replayWord = w;
+  if(peekBack !== 'quiz'){ peekBack = 'quiz'; peekSaveIdx = idx; }
+  peekPos++;
   idx = i2;
   renderQuestion();
+  const it = WORDS.find(x => x.w === w);
+  if(it) revealAnswer(it);
   updateHeader();
 });
 
