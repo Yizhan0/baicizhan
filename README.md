@@ -1,8 +1,18 @@
-# 生词斩 · 单文件单词复习器
+<div align="center">
 
-**👉 直接开始用：[https://yizhan0.github.io/baicizhan/](https://yizhan0.github.io/baicizhan/)**
+# 📖 生词斩
 
-点上面这个链接就能打开，不需要下载、不需要安装、不需要登录。手机和电脑都能用，建议手机浏览器里「添加到主屏幕」，用起来跟 App 一样。
+把记不住的单词，一刀一刀斩干净
+
+### 👉 [**点这里开始用 → yizhan0.github.io/baicizhan**](https://yizhan0.github.io/baicizhan/)
+
+不用下载 · 不用安装 · 不用注册 · 手机电脑都能开
+
+</div>
+
+---
+
+> 打开就是上面那个链接。手机上建议用浏览器菜单里的「添加到主屏幕」，之后从桌面一键进入，和 App 没区别。
 
 ---
 
