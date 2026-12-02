@@ -202,7 +202,7 @@ footer{margin-top:auto;padding-top:14px;text-align:center;font-size:12px;color:#
   <div class="hint" id="cutLine" style="display:none"><button class="linkbtn" id="cutOpen">已斩 <span id="cutNum">0</span> 词 · 点开可恢复</button></div>
 
   <div class="hint" id="pendLine" style="display:none"><button class="linkbtn" id="pendBtn"></button></div>
-  <div style="text-align:center;margin-top:10px"><button id="verBtn" class="ver" type="button">v3.8 空白版</button></div>
+  <div style="text-align:center;margin-top:10px"><button id="verBtn" class="ver" type="button">v3.9</button></div>
 
   <div class="addbox" id="cutBox" style="display:none">
     <div class="addttl">这些词已经不练了，点「恢复」放回复习队列</div>
@@ -1358,13 +1358,26 @@ function paintSync(){
 
 function schedulePush(){
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(pushNow, 1200);
+  pushTimer = setTimeout(pushNow, 2500);
+}
+
+let lastSent = null;   /* 上次成功推送的快照：行key -> 行内容 */
+
+function lineKey(l){
+  if(l.indexOf('#s|') === 0) return '#s|' + l.split('|')[1];
+  if(l.indexOf('#e|') === 0) return '#e|' + l.split('|')[1];
+  return l.split('|')[0];
 }
 
 async function pushNow(){
   try{
-    const lines = snapLines().split('\n').filter(Boolean);
-    if(!lines.length) return;
+    const all = snapLines().split('\n').filter(Boolean);
+    if(!all.length) return;
+    let lines = all;
+    if(lastSent && lastSent.size){
+      lines = all.filter(l => lastSent.get(lineKey(l)) !== l);
+      if(!lines.length) return;
+    }
     const LIMIT = 3200;
     let body = lines.join('\n');
     if(body.length <= LIMIT){
@@ -1384,8 +1397,20 @@ async function pushNow(){
       }
     }
     syncState = 'ok';
+    lastSent = new Map();
+    all.forEach(l => lastSent.set(lineKey(l), l));
   }catch(e){ syncState = 'off'; }
   paintSync();
+}
+
+const SYNC_ID_KEY = 'bcb_sync_id_v1';
+const SNAP_KEY = 'bcb_snap_v1';
+
+function withTimeout(url, opt, ms){
+  const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  const o = ctl ? Object.assign({}, opt, {signal: ctl.signal}) : opt;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  return fetch(url, o).finally(() => { if(timer) clearTimeout(timer); });
 }
 
 async function pullSync(){
@@ -1393,20 +1418,27 @@ async function pullSync(){
   syncBusy = true;
   let merged = 0;
   try{
-    const res = await fetch(SYNC_URL + '/json?poll=1&since=all');
+    let since = '';
+    try{ since = localStorage.getItem(SYNC_ID_KEY) || ''; }catch(e){}
+    const url = SYNC_URL + '/json?poll=1' + (since ? '&since=' + encodeURIComponent(since) : '&since=12h');
+    const res = await withTimeout(url, {}, 6000);
     const txt = await res.text();
+    let maxId = '';
     txt.split('\n').forEach(line=>{
       if(!line.trim()) return;
       try{
         const ev = JSON.parse(line);
         if(ev.event !== 'message' || !ev.message) return;
         merged += mergeSRS(parseSnap(ev.message));
+        if(ev.id && String(ev.id) > maxId) maxId = String(ev.id);
       }catch(e){}
     });
+    if(maxId){ try{ localStorage.setItem(SYNC_ID_KEY, maxId); }catch(e){} }
     syncState = 'ok';
   }catch(e){ syncState = 'off'; }
   syncBusy = false;
   paintSync();
+  try{ localStorage.setItem(SNAP_KEY, snapLines()); }catch(e){}
   if(merged){
     schedulePush();
     if(quizEl.style.display === 'none' && resultEl.style.display === 'none') showHome();
@@ -1420,8 +1452,8 @@ function unlockSpeech(){
   if(!window.speechSynthesis) return;
   try{ speechSynthesis.speak(new SpeechSynthesisUtterance('')); }catch(e){}
 }
-$('startBtn').addEventListener('click', () => { unlockSpeech(); pullSync().then(() => startQuiz(false)); });
-$('freeBtn').addEventListener('click', () => { unlockSpeech(); pullSync().then(() => startQuiz(true)); });
+$('startBtn').addEventListener('click', () => { unlockSpeech(); startQuiz(false); pullSync(); });
+$('freeBtn').addEventListener('click', () => { unlockSpeech(); startQuiz(true); pullSync(); });
 $('speakBtn').addEventListener('click', () => {
   const item = WORDS.find(x => x.w === queue[idx]);
   if(item) speakWord(item.w);
@@ -1653,10 +1685,15 @@ if(!Object.keys(AUDIO).length && !window.speechSynthesis){
   if(ab) ab.style.display = 'none';
 }
 applyExtra();
+/* 先用上次缓存把界面填上，不用等网络 */
+try{
+  const cached = localStorage.getItem(SNAP_KEY) || '';
+  if(cached) mergeSRS(parseSnap(cached));
+}catch(e){}
 showHome();
 paintSync();
-pullSync().then(() => { pushNow(); });
-setInterval(() => { if(document.visibilityState === 'visible') pullSync(); }, 30000);
+pullSync().then(() => { if(!lastSent) pushNow(); });
+setInterval(() => { if(document.visibilityState === 'visible') pullSync(); }, 60000);
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState === 'visible'){ pullSync(); pushNow(); }
 });
