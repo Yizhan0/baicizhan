@@ -1275,7 +1275,7 @@ function syncTopic(){
   let t = '';
   try{ t = localStorage.getItem(SYNC_KEY) || ''; }catch(e){}
   if(!t){
-    t = hasLocalProgress() ? DEFAULT_TOPIC : randTopic();
+    t = randTopic();   /* 空白版：每条设备独立频道 */
     try{ localStorage.setItem(SYNC_KEY, t); }catch(e){}
   }
   return t;
